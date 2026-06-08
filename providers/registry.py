@@ -400,6 +400,25 @@ class ProviderRegistry:
             self._run_model_list_refresh(settings, provider_ids)
         )
 
+    async def warm_model_list_cache(
+        self, settings: Settings, *, timeout_s: float = 10.0
+    ) -> None:
+        """Warm provider model discovery cache before serving requests."""
+        self.start_model_list_refresh(settings)
+        if self._model_list_refresh_task is None:
+            return
+
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(self._model_list_refresh_task),
+                timeout=timeout_s,
+            )
+        except TimeoutError:
+            logger.info(
+                "Provider model discovery warmup timed out: timeout_s={}",
+                timeout_s,
+            )
+
     async def _run_model_list_refresh(
         self, settings: Settings, provider_ids: tuple[str, ...]
     ) -> None:

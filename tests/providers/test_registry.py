@@ -1,3 +1,4 @@
+import asyncio
 import subprocess
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -244,3 +245,21 @@ async def test_provider_registry_cleanup_exceptiongroup_on_multiple_failures() -
         await reg.cleanup()
     assert len(exc_info.value.exceptions) == 2
     assert reg._providers == {}
+
+
+@pytest.mark.asyncio
+async def test_provider_registry_warm_model_list_cache_waits_for_background_refresh() -> None:
+    settings = _make_settings()
+    reg = ProviderRegistry()
+
+    async def fake_refresh(settings_arg, provider_ids):
+        assert provider_ids == ("deepseek",)
+        await asyncio.sleep(0.01)
+        reg.cache_model_ids("deepseek", {"gpt-4"})
+
+    with patch("providers.registry._model_list_provider_ids_for_settings", return_value=("deepseek",)):
+        with patch.object(reg, "_refresh_model_ids", new=AsyncMock(side_effect=fake_refresh)):
+            reg.start_model_list_refresh(settings)
+            await reg.warm_model_list_cache(settings, timeout_s=1.0)
+
+    assert reg.cached_prefixed_model_refs() == ("deepseek/gpt-4",)
